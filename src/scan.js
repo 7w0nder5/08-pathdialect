@@ -1,0 +1,176 @@
+import path from "node:path";
+import { promises as nodeFileSystem } from "node:fs";
+
+import { decodeUtf8Name, compareUtf8 } from "./encoding.js";
+import { ERROR_MESSAGES, PathDialectError } from "./errors.js";
+import { inspectDirectoryEntries, sortViolations } from "./policy.js";
+
+export const DEFAULT_LIMITS = Object.freeze({
+  maxEntries: 100000,
+  maxSegments: 256,
+});
+
+function isMissingRootError(error) {
+  return error?.code === "ENOENT" || error?.code === "ENOTDIR";
+}
+
+async function inspectRoot(root, fileSystem) {
+  if (typeof root !== "string" || root.length === 0) {
+    throw new PathDialectError(ERROR_MESSAGES.root);
+  }
+
+  const resolvedRoot = path.resolve(root);
+  let firstStat;
+  try {
+    firstStat = await fileSystem.lstat(resolvedRoot);
+  } catch (error) {
+    throw new PathDialectError(
+      isMissingRootError(error) ? ERROR_MESSAGES.root : ERROR_MESSAGES.io,
+    );
+  }
+
+  if (firstStat.isSymbolicLink() || !firstStat.isDirectory()) {
+    throw new PathDialectError(ERROR_MESSAGES.root);
+  }
+
+  let canonicalRoot;
+  let canonicalStat;
+  try {
+    canonicalRoot = await fileSystem.realpath(resolvedRoot);
+    canonicalStat = await fileSystem.lstat(canonicalRoot);
+  } catch {
+    throw new PathDialectError(ERROR_MESSAGES.io);
+  }
+
+  if (!canonicalStat.isDirectory() || canonicalStat.isSymbolicLink()) {
+    throw new PathDialectError(ERROR_MESSAGES.race);
+  }
+
+  if (firstStat.dev !== canonicalStat.dev || firstStat.ino !== canonicalStat.ino) {
+    throw new PathDialectError(ERROR_MESSAGES.race);
+  }
+
+  return { canonicalRoot, canonicalStat };
+}
+
+function entryName(dirent, platform) {
+  if (platform === "win32") {
+    if (typeof dirent.name !== "string") {
+      throw new PathDialectError(ERROR_MESSAGES.io);
+    }
+    if (!dirent.name.isWellFormed()) {
+      throw new PathDialectError(ERROR_MESSAGES.inputUnicode);
+    }
+    return dirent.name;
+  }
+
+  if (!Buffer.isBuffer(dirent.name)) {
+    throw new PathDialectError(ERROR_MESSAGES.io);
+  }
+  return decodeUtf8Name(dirent.name);
+}
+
+function classify(stat) {
+  if (stat.isSymbolicLink()) {
+    return "symbolic-link";
+  }
+  if (stat.isDirectory()) {
+    return "directory";
+  }
+  if (stat.isFile()) {
+    return "file";
+  }
+  return "non-regular-entry";
+}
+
+function sameDirectory(first, second) {
+  return (
+    second.isDirectory() &&
+    !second.isSymbolicLink() &&
+    first.dev === second.dev &&
+    first.ino === second.ino
+  );
+}
+
+export async function scanTree(
+  root,
+  {
+    fileSystem = nodeFileSystem,
+    platform = process.platform,
+    maxEntries = DEFAULT_LIMITS.maxEntries,
+    maxSegments = DEFAULT_LIMITS.maxSegments,
+  } = {},
+) {
+  const { canonicalRoot, canonicalStat } = await inspectRoot(root, fileSystem);
+  const violations = [];
+  let entryCount = 0;
+
+  async function visit(absoluteDirectory, relativeSegments, initialStat) {
+    let dirents;
+    try {
+      dirents = await fileSystem.readdir(absoluteDirectory, {
+        withFileTypes: true,
+        encoding: platform === "win32" ? "utf8" : "buffer",
+      });
+    } catch {
+      throw new PathDialectError(ERROR_MESSAGES.io);
+    }
+
+    entryCount += dirents.length;
+    if (entryCount > maxEntries) {
+      throw new PathDialectError(ERROR_MESSAGES.entryLimit);
+    }
+
+    const namedEntries = dirents.map((dirent) => ({
+      dirent,
+      name: entryName(dirent, platform),
+    }));
+    namedEntries.sort((left, right) => compareUtf8(left.name, right.name));
+
+    const inspectedEntries = [];
+    for (const namedEntry of namedEntries) {
+      const childSegments = [...relativeSegments, namedEntry.name];
+      if (childSegments.length > maxSegments) {
+        throw new PathDialectError(ERROR_MESSAGES.depthLimit);
+      }
+
+      const absolutePath = path.join(absoluteDirectory, namedEntry.name);
+      let stat;
+      try {
+        stat = await fileSystem.lstat(absolutePath);
+      } catch {
+        throw new PathDialectError(ERROR_MESSAGES.io);
+      }
+
+      inspectedEntries.push({
+        name: namedEntry.name,
+        relativePath: childSegments.join("/"),
+        absolutePath,
+        relativeSegments: childSegments,
+        stat,
+        kind: classify(stat),
+      });
+    }
+
+    violations.push(...inspectDirectoryEntries(inspectedEntries));
+
+    for (const entry of inspectedEntries) {
+      if (entry.kind === "directory") {
+        await visit(entry.absolutePath, entry.relativeSegments, entry.stat);
+      }
+    }
+
+    let finalStat;
+    try {
+      finalStat = await fileSystem.lstat(absoluteDirectory);
+    } catch {
+      throw new PathDialectError(ERROR_MESSAGES.io);
+    }
+    if (!sameDirectory(initialStat, finalStat)) {
+      throw new PathDialectError(ERROR_MESSAGES.race);
+    }
+  }
+
+  await visit(canonicalRoot, [], canonicalStat);
+  return sortViolations(violations);
+}

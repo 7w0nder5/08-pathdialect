@@ -1,0 +1,43 @@
+{
+  "name": "pathdialect",
+  "version": "0.1.0",
+  "description": "Audit an existing directory tree against one deterministic filename portability policy without reading file contents.",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "pathdialect": "./bin/pathdialect.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "LICENSE",
+    "README.md",
+    "README.zh-CN.md"
+  ],
+  "scripts": {
+    "check": "node scripts/check.js",
+    "test": "node --test",
+    "test:coverage": "node --test --experimental-test-coverage",
+    "test:coverage:gate": "node --test --experimental-test-coverage --test-coverage-lines=90 --test-coverage-branches=80 --test-coverage-functions=90",
+    "test:package": "node scripts/package-smoke.js"
+  },
+  "engines": {
+    "node": ">=22.21.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/7w0nder5/08-pathdialect.git"
+  },
+  "bugs": {
+    "url": "https://github.com/7w0nder5/08-pathdialect/issues"
+  },
+  "homepage": "https://github.com/7w0nder5/08-pathdialect#readme",
+  "keywords": [
+    "filenames",
+    "portability",
+    "audit",
+    "cross-platform",
+    "cli"
+  ],
+  "license": "MIT"
+}
