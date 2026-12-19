@@ -219,3 +219,11 @@ test("UTF-8 helpers decode strictly and compare encoded bytes", () => {
       && error.message === ERROR_MESSAGES.inputEncoding,
   );
 });
+
+test("only groups with distinct spellings report collisions, including a third spelling", () => {
+  const rows = ["Readme", "README", "readme", "notes", "notes"].map((name) =>
+    ({ name, relativePath: name, kind: "file" }));
+  assert.deepEqual(inspectDirectoryEntries(rows), [
+    { rule: "ascii-case-collision", paths: ["README", "Readme", "readme"] },
+  ]);
+});

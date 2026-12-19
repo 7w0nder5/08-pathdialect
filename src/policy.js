@@ -84,29 +84,27 @@ export function inspectName(name) {
   return rules;
 }
 
-function collisionViolations(entries, rule, keyForName) {
+function appendCollisions(violations, entries, rule, keyForName) {
   const groups = new Map();
-
   for (const entry of entries) {
     const key = keyForName(entry.name);
-    const group = groups.get(key) ?? [];
-    group.push(entry);
-    groups.set(key, group);
+    const group = groups.get(key);
+    if (!group) {
+      groups.set(key, entry);
+    } else if (Array.isArray(group)) {
+      group.push(entry);
+    } else {
+      groups.set(key, [group, entry]);
+    }
   }
 
-  const violations = [];
   for (const group of groups.values()) {
-    if (new Set(group.map((entry) => entry.name)).size < 2) {
+    if (!Array.isArray(group) || !group.some((item) => item.name !== group[0].name)) {
       continue;
     }
-
-    const paths = group
-      .map((entry) => entry.relativePath)
-      .sort(compareUtf8);
+    const paths = group.map((entry) => entry.relativePath).sort(compareUtf8);
     violations.push({ rule, paths });
   }
-
-  return violations;
 }
 
 export function inspectDirectoryEntries(entries) {
@@ -124,21 +122,8 @@ export function inspectDirectoryEntries(entries) {
     }
   }
 
-  for (const violation of collisionViolations(
-    entries,
-    "nfc-collision",
-    (name) => name.normalize("NFC"),
-  )) {
-    violations.push(violation);
-  }
-  for (const violation of collisionViolations(
-    entries,
-    "ascii-case-collision",
-    asciiLowercase,
-  )) {
-    violations.push(violation);
-  }
-
+  appendCollisions(violations, entries, "nfc-collision", (name) => name.normalize("NFC"));
+  appendCollisions(violations, entries, "ascii-case-collision", asciiLowercase);
   return violations;
 }
 
