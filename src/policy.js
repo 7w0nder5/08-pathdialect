@@ -124,10 +124,20 @@ export function inspectDirectoryEntries(entries) {
     }
   }
 
-  violations.push(
-    ...collisionViolations(entries, "nfc-collision", (name) => name.normalize("NFC")),
-    ...collisionViolations(entries, "ascii-case-collision", asciiLowercase),
-  );
+  for (const violation of collisionViolations(
+    entries,
+    "nfc-collision",
+    (name) => name.normalize("NFC"),
+  )) {
+    violations.push(violation);
+  }
+  for (const violation of collisionViolations(
+    entries,
+    "ascii-case-collision",
+    asciiLowercase,
+  )) {
+    violations.push(violation);
+  }
 
   return violations;
 }

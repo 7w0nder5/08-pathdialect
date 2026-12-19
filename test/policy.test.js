@@ -193,6 +193,23 @@ test("violation ordering does not mutate the caller's array", () => {
   assert.deepEqual(violations, original);
 });
 
+test("collision reporting does not spread large result arrays into function arguments", () => {
+  const entries = [];
+  for (let index = 0; index < 45_000; index += 1) {
+    const suffix = index.toString(16).padStart(5, "0");
+    entries.push(
+      { name: `A\u030a-${suffix}`, relativePath: `A\u030a-${suffix}`, kind: "file" },
+      { name: `\u00c5-${suffix}`, relativePath: `\u00c5-${suffix}`, kind: "file" },
+      { name: `a\u030a-${suffix}`, relativePath: `a\u030a-${suffix}`, kind: "file" },
+      { name: `\u00e5-${suffix}`, relativePath: `\u00e5-${suffix}`, kind: "file" },
+    );
+  }
+
+  const violations = inspectDirectoryEntries(entries);
+  assert.equal(violations.filter(({ rule }) => rule === "nfc-collision").length, 90_000);
+  assert.equal(violations.filter(({ rule }) => rule === "ascii-case-collision").length, 45_000);
+});
+
 test("UTF-8 helpers decode strictly and compare encoded bytes", () => {
   assert.equal(decodeUtf8Name(Buffer.from("\u76ee\u5f55", "utf8")), "\u76ee\u5f55");
   assert.equal(compareUtf8("z", "\u00e9") < 0, true);
