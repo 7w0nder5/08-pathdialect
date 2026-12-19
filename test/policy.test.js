@@ -179,6 +179,20 @@ test("violation ordering uses first path, rule, and remaining paths", () => {
   ]);
 });
 
+test("violation ordering does not mutate the caller's array", () => {
+  const violations = [
+    { rule: "non-nfc", paths: ["z"] },
+    { rule: "ascii-case-collision", paths: ["a", "A"] },
+  ];
+  const original = structuredClone(violations);
+
+  assert.deepEqual(sortViolations(violations), [
+    { rule: "ascii-case-collision", paths: ["a", "A"] },
+    { rule: "non-nfc", paths: ["z"] },
+  ]);
+  assert.deepEqual(violations, original);
+});
+
 test("UTF-8 helpers decode strictly and compare encoded bytes", () => {
   assert.equal(decodeUtf8Name(Buffer.from("\u76ee\u5f55", "utf8")), "\u76ee\u5f55");
   assert.equal(compareUtf8("z", "\u00e9") < 0, true);

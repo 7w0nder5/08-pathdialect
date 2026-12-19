@@ -1,29 +1,15 @@
-# PathDialect
+# PathDialect · 交付前检查跨平台文件名
 
-PathDialect 使用一套确定的文件名可移植性规则审计现有目录树，并且不读取文件内容。它按固定的 `portable-v1` profile 报告违规名称和条目类型；它不会修改目录树，也不声称目录树一定能在所有文件系统上复制或 checkout。
+同一个目录里有 `Readme` 和 `README`，复制到不区分大小写的文件系统时就会冲突。PathDialect 会把这两个路径列在同一条 `ascii-case-collision` 记录中。它还会检查 Windows 保留名、Unicode 规范化冲突和链接。扫描只读取目录项，不读取文件内容，也不改名。
 
-English documentation: [README.md](README.md)
+[English](README.md)
 
-## 项目标识
+## 先检查仓库的源码目录
 
-- 产品：`PathDialect`
-- 仓库：[`7w0nder5/08-pathdialect`](https://github.com/7w0nder5/08-pathdialect)
-- package 元数据名称：`pathdialect`（`private: true`）
-- 可执行文件：`pathdialect`，映射到 `bin/pathdialect.js`
-- 版本：`0.1.0`
-- 运行时依赖：无
-
-在本仓库创建之前，2026-12-02 的即时查询没有找到名称包含 `PathDialect` 的 GitHub 仓库；精确目标仓库返回 HTTP 404，npm 中 `pathdialect` 的精确包端点也返回 HTTP 404。这些结果只记录当时的命名空间占用情况，不是商标检索或法律结论；同一单词也可能作为标识符出现在其他源码中。
-
-## 快速开始
-
-PathDialect 需要 Node.js 22.21.0 或更高版本。
+使用 Node.js 22.21.0 或更高版本。换成自己的目录时，把 `./src` 替换为目标路径。
 
 ```sh
-git clone https://github.com/7w0nder5/08-pathdialect.git
-cd 08-pathdialect
-npm ci --ignore-scripts
-node ./bin/pathdialect.js check ./directory-to-audit
+node ./bin/pathdialect.js check ./src
 ```
 
 从仓库安装后，可以使用 `pathdialect` 可执行文件。完整命令面只有：
@@ -74,10 +60,11 @@ Unicode 操作遵循 [Unicode Standard Annex #15: Unicode Normalization Forms](h
 - 隐藏条目和名称精确为 `.git` 的目录都会被包含。
 - 不使用忽略文件、忽略模式或配置选项。
 - 目录名和文件名都会检查；绝不打开文件内容。
+- 同一目录内的条目元数据检查使用固定并发上限 32；报告顺序仍由字节顺序确定。
 - 符号链接只报告，不跟随。
 - 其他条目类型报告为 `non-regular-entry`，且不遍历。
 - 一次扫描最多接受 100,000 个观察到的条目和 256 个相对路径名称段；超过任一上限都会产生操作错误，而不是不完整报告。
-- 每个目录的子项检查完毕后会复核目录身份；如果观察到替换或类型变化，扫描失败，不输出不完整报告。
+- 每个目录在开始遍历前与子项检查完毕后都会复核身份；如果观察到替换或类型变化，扫描失败，不输出不完整报告。
 
 在非 Windows 系统上，目录项名称以原始字节读取，并且必须通过严格 UTF-8 解码。非法名称以退出码 `2` 失败，标准错误精确为：
 

@@ -145,7 +145,7 @@ function comparePathLists(left, right) {
 }
 
 export function sortViolations(violations) {
-  return violations.sort((left, right) => {
+  return [...violations].sort((left, right) => {
     const firstPath = compareUtf8(left.paths[0], right.paths[0]);
     if (firstPath !== 0) {
       return firstPath;

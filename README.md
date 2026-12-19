@@ -1,29 +1,15 @@
-# PathDialect
+# PathDialect · Check filenames before sharing a directory
 
-PathDialect audits an existing directory tree against one deterministic filename portability policy without reading file contents. It reports names and entry types that violate the fixed `portable-v1` profile; it does not modify the tree or claim that the tree can be copied or checked out on every file system.
+A folder containing both `Readme` and `README` can lose a file when copied to a case-insensitive volume. PathDialect groups those paths under `ascii-case-collision` and also checks for reserved Windows names, Unicode normalization conflicts and links. It reads directory entries without opening file contents or renaming anything.
 
-Chinese documentation: [README.zh-CN.md](README.zh-CN.md)
+[简体中文](README.zh-CN.md)
 
-## Project identity
+## Check this source tree
 
-- Product: `PathDialect`
-- Repository: [`7w0nder5/08-pathdialect`](https://github.com/7w0nder5/08-pathdialect)
-- Package metadata name: `pathdialect` (`private: true`)
-- Executable: `pathdialect`, mapped to `bin/pathdialect.js`
-- Version: `0.1.0`
-- Runtime dependencies: none
-
-Before this repository was created, point-in-time checks on 2026-12-02 found no GitHub repository name containing `PathDialect`, the exact target repository returned HTTP 404, and the exact npm package endpoint for `pathdialect` returned HTTP 404. Those results recorded namespace occupancy at that time only. They were not a trademark search or a legal conclusion, and the same word can appear as an identifier in other source code.
-
-## Quick start
-
-PathDialect requires Node.js 22.21.0 or newer.
+Use Node.js 22.21.0 or newer. Replace `./src` with the directory you plan to ship.
 
 ```sh
-git clone https://github.com/7w0nder5/08-pathdialect.git
-cd 08-pathdialect
-npm ci --ignore-scripts
-node ./bin/pathdialect.js check ./directory-to-audit
+node ./bin/pathdialect.js check ./src
 ```
 
 When installed from the repository, use the `pathdialect` executable. Its complete command surface is:
@@ -72,12 +58,13 @@ The Unicode operation follows [Unicode Standard Annex #15: Unicode Normalization
 `<root>` must resolve from a non-empty path to an existing ordinary directory, and the final root entry itself must not be a symbolic link. Parent path components may resolve through symbolic links. PathDialect resolves the root once, verifies its identity, and recursively inspects that materialized tree.
 
 - Hidden entries and a directory named exactly `.git` are included.
-- There are no ignore files, patterns, or configuration options.
+- The scan uses no ignore files, patterns, or configuration options.
 - Directory and file names are checked. File contents are never opened.
+- Entry metadata checks within one directory use a fixed concurrency limit of 32. Report ordering remains byte-deterministic.
 - Symbolic links are reported but not followed.
 - Other entry types are reported as `non-regular-entry` and not traversed.
 - A scan accepts at most 100,000 observed entries and at most 256 relative path segments. Exceeding either limit is an operational error, not a partial report.
-- Directories are rechecked by identity after their children have been inspected. An observed replacement or type change fails the scan instead of producing a partial report.
+- Directories are checked by identity immediately before traversal and again after their children have been inspected. An observed replacement or type change fails the scan instead of producing a partial report.
 
 On non-Windows systems, directory-entry names are read as raw bytes and must decode as strict UTF-8. An invalid name fails with exit code `2` and exactly:
 

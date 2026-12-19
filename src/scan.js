@@ -10,6 +10,41 @@ export const DEFAULT_LIMITS = Object.freeze({
   maxSegments: 256,
 });
 
+export const LSTAT_CONCURRENCY = 32;
+
+export async function mapConcurrently(items, limit, mapper) {
+  const results = new Array(items.length);
+  let nextIndex = 0;
+  let failed = false;
+  let failure;
+
+  async function worker() {
+    while (!failed && nextIndex < items.length) {
+      const index = nextIndex;
+      nextIndex += 1;
+      try {
+        results[index] = await mapper(items[index], index);
+      } catch (error) {
+        if (!failed) {
+          failed = true;
+          failure = error;
+        }
+      }
+    }
+  }
+
+  await Promise.all(Array.from(
+    { length: Math.min(limit, items.length) },
+    () => worker(),
+  ));
+  if (failed) throw failure;
+  return results;
+}
+
+export function appendViolations(target, additions) {
+  for (const violation of additions) target.push(violation);
+}
+
 function isMissingRootError(error) {
   return error?.code === "ENOENT" || error?.code === "ENOTDIR";
 }
@@ -106,6 +141,16 @@ export async function scanTree(
   let entryCount = 0;
 
   async function visit(absoluteDirectory, relativeSegments, initialStat) {
+    let currentStat;
+    try {
+      currentStat = await fileSystem.lstat(absoluteDirectory);
+    } catch {
+      throw new PathDialectError(ERROR_MESSAGES.io);
+    }
+    if (!sameDirectory(initialStat, currentStat)) {
+      throw new PathDialectError(ERROR_MESSAGES.race);
+    }
+
     let dirents;
     try {
       dirents = await fileSystem.readdir(absoluteDirectory, {
@@ -127,32 +172,35 @@ export async function scanTree(
     }));
     namedEntries.sort((left, right) => compareUtf8(left.name, right.name));
 
-    const inspectedEntries = [];
-    for (const namedEntry of namedEntries) {
-      const childSegments = [...relativeSegments, namedEntry.name];
-      if (childSegments.length > maxSegments) {
-        throw new PathDialectError(ERROR_MESSAGES.depthLimit);
-      }
+    const inspectedEntries = await mapConcurrently(
+      namedEntries,
+      LSTAT_CONCURRENCY,
+      async (namedEntry) => {
+        const childSegments = [...relativeSegments, namedEntry.name];
+        if (childSegments.length > maxSegments) {
+          throw new PathDialectError(ERROR_MESSAGES.depthLimit);
+        }
 
-      const absolutePath = path.join(absoluteDirectory, namedEntry.name);
-      let stat;
-      try {
-        stat = await fileSystem.lstat(absolutePath);
-      } catch {
-        throw new PathDialectError(ERROR_MESSAGES.io);
-      }
+        const absolutePath = path.join(absoluteDirectory, namedEntry.name);
+        let stat;
+        try {
+          stat = await fileSystem.lstat(absolutePath);
+        } catch {
+          throw new PathDialectError(ERROR_MESSAGES.io);
+        }
 
-      inspectedEntries.push({
-        name: namedEntry.name,
-        relativePath: childSegments.join("/"),
-        absolutePath,
-        relativeSegments: childSegments,
-        stat,
-        kind: classify(stat),
-      });
-    }
+        return {
+          name: namedEntry.name,
+          relativePath: childSegments.join("/"),
+          absolutePath,
+          relativeSegments: childSegments,
+          stat,
+          kind: classify(stat),
+        };
+      },
+    );
 
-    violations.push(...inspectDirectoryEntries(inspectedEntries));
+    appendViolations(violations, inspectDirectoryEntries(inspectedEntries));
 
     for (const entry of inspectedEntries) {
       if (entry.kind === "directory") {

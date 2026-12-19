@@ -13,7 +13,12 @@ import test from "node:test";
 
 import { checkRoot } from "../src/core.js";
 import { ERROR_MESSAGES, PathDialectError } from "../src/errors.js";
-import { scanTree } from "../src/scan.js";
+import {
+  LSTAT_CONCURRENCY,
+  appendViolations,
+  mapConcurrently,
+  scanTree,
+} from "../src/scan.js";
 
 function virtualStat(kind, ino, dev = 71) {
   return {
@@ -103,6 +108,113 @@ async function directoryLink(target, link) {
   await symlink(target, link, process.platform === "win32" ? "junction" : "dir");
 }
 
+test("bounded concurrent mapping preserves input order", async () => {
+  let active = 0;
+  let highestActive = 0;
+  const values = Array.from({ length: LSTAT_CONCURRENCY + 5 }, (_, index) => index);
+
+  const mapped = await mapConcurrently(values, LSTAT_CONCURRENCY, async (value) => {
+    active += 1;
+    highestActive = Math.max(highestActive, active);
+    await new Promise((resolve) => setImmediate(resolve));
+    active -= 1;
+    return value * 2;
+  });
+
+  assert.deepEqual(mapped, values.map((value) => value * 2));
+  assert.equal(highestActive, LSTAT_CONCURRENCY);
+});
+
+test("bounded concurrent mapping stops dispatch and drains in-flight work on failure", async () => {
+  const failure = new PathDialectError(ERROR_MESSAGES.io);
+  let releaseFailure;
+  let releaseInFlight;
+  const failureGate = new Promise((resolve) => {
+    releaseFailure = resolve;
+  });
+  const inFlightGate = new Promise((resolve) => {
+    releaseInFlight = resolve;
+  });
+  const started = [];
+  let inFlightFinished = false;
+  let settled = false;
+
+  const mapping = mapConcurrently(
+    ["fails", "in-flight", "queued-a", "queued-b"],
+    2,
+    async (value) => {
+      started.push(value);
+      if (value === "fails") {
+        await failureGate;
+        throw failure;
+      }
+      if (value === "in-flight") {
+        await inFlightGate;
+        inFlightFinished = true;
+      }
+      return value;
+    },
+  );
+  mapping.then(
+    () => { settled = true; },
+    () => { settled = true; },
+  );
+
+  assert.deepEqual(started, ["fails", "in-flight"]);
+  releaseFailure();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(started, ["fails", "in-flight"]);
+  assert.equal(inFlightFinished, false);
+  assert.equal(settled, false);
+
+  releaseInFlight();
+  await assert.rejects(
+    () => mapping,
+    (error) => error === failure,
+  );
+  assert.equal(inFlightFinished, true);
+  assert.deepEqual(started, ["fails", "in-flight"]);
+});
+
+test("violation accumulation handles arrays larger than the argument limit", () => {
+  const target = [];
+  const violation = { rule: "non-nfc", paths: ["name"] };
+  const additions = Array(250_000).fill(violation);
+
+  appendViolations(target, additions);
+
+  assert.equal(target.length, additions.length);
+  assert.equal(target[0], violation);
+  assert.equal(target.at(-1), violation);
+});
+
+test("tree scanning bounds concurrent metadata reads", async () => {
+  const structure = Object.fromEntries(
+    Array.from({ length: LSTAT_CONCURRENCY + 5 }, (_, index) => [
+      `file-${index.toString().padStart(2, "0")}`,
+      "file",
+    ]),
+  );
+  const { root, fileSystem } = virtualTree(structure);
+  const lstat = fileSystem.lstat.bind(fileSystem);
+  let active = 0;
+  let highestActive = 0;
+  fileSystem.lstat = async (absolutePath) => {
+    if (absolutePath === root) return lstat(absolutePath);
+    active += 1;
+    highestActive = Math.max(highestActive, active);
+    await new Promise((resolve) => setImmediate(resolve));
+    try {
+      return await lstat(absolutePath);
+    } finally {
+      active -= 1;
+    }
+  };
+
+  assert.deepEqual(await scanTree(root, { fileSystem, platform: "win32" }), []);
+  assert.equal(highestActive, LSTAT_CONCURRENCY);
+});
+
 test("a real ordinary tree is audited without reading file contents", async (t) => {
   const temporaryRoot = await temporaryDirectory(t);
   const root = path.join(temporaryRoot, "tree with spaces");
@@ -137,6 +249,33 @@ test("symbolic links are reported and never traversed", async () => {
     profile: "portable-v1",
     violations: [{ rule: "symbolic-link", paths: ["linked"] }],
   });
+});
+
+test("a directory replaced after inspection is rejected before traversal", async () => {
+  const { root, fileSystem } = virtualTree({ child: { secret: "file" } });
+  const child = path.join(root, "child");
+  const lstat = fileSystem.lstat.bind(fileSystem);
+  const readdir = fileSystem.readdir.bind(fileSystem);
+  let childStats = 0;
+  let childReads = 0;
+
+  fileSystem.lstat = async (absolutePath) => {
+    const result = await lstat(absolutePath);
+    if (absolutePath !== child) return result;
+    childStats += 1;
+    return childStats === 1 ? result : virtualStat("symbolic-link", result.ino + 100);
+  };
+  fileSystem.readdir = async (absolutePath, options) => {
+    if (absolutePath === child) childReads += 1;
+    return readdir(absolutePath, options);
+  };
+
+  await assert.rejects(
+    scanTree(root, { fileSystem, platform: "win32" }),
+    exactPathDialectError(ERROR_MESSAGES.race),
+  );
+  assert.equal(childStats, 2);
+  assert.equal(childReads, 0);
 });
 
 test("non-regular entries are reported", async () => {
