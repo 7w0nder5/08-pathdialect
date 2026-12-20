@@ -81,6 +81,7 @@ function virtualTree(structure) {
         throw error;
       }
       return node.children.map((name) => ({
+        ...virtualStat(nodes.get(path.join(absolutePath, name)).kind, 0),
         name: options.encoding === "buffer" ? Buffer.from(name, "utf8") : name,
       }));
     },
@@ -276,6 +277,41 @@ test("a directory replaced after inspection is rejected before traversal", async
   );
   assert.equal(childStats, 2);
   assert.equal(childReads, 0);
+});
+
+test("same-name type swaps are rejected both before and after lstat", async () => {
+  for (const swappedRead of [1, 2]) {
+    const { root, fileSystem } = virtualTree({ "safe.txt": "file" });
+    const original = fileSystem.readdir;
+    let reads = 0;
+    fileSystem.readdir = async (...args) => {
+      const entries = await original(...args);
+      if (++reads === swappedRead) Object.assign(entries[0], virtualStat("symbolic-link", 42));
+      return entries;
+    };
+    await assert.rejects(scanTree(root, { fileSystem }), exactPathDialectError(ERROR_MESSAGES.race));
+  }
+});
+
+test("the final listing may change order but not repeat another name", async () => {
+  for (const duplicate of [false, true]) {
+    const { root, fileSystem } = virtualTree({ "知识": "file", "表": "file", "x": "file" });
+    const original = fileSystem.readdir;
+    let reads = 0;
+    fileSystem.readdir = async (...args) => {
+      const entries = await original(...args);
+      if (++reads === 2) {
+        entries.reverse();
+        if (duplicate) entries[0] = entries[1];
+      }
+      return entries;
+    };
+    if (duplicate) {
+      await assert.rejects(scanTree(root, { fileSystem }), exactPathDialectError(ERROR_MESSAGES.race));
+    } else {
+      assert.deepEqual(await scanTree(root, { fileSystem }), []);
+    }
+  }
 });
 
 test("an entry added during traversal is rejected as a directory race", async () => {

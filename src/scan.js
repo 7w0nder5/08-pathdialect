@@ -1,7 +1,7 @@
 import path from "node:path";
 import { promises as nodeFileSystem } from "node:fs";
 
-import { decodeUtf8Name, compareUtf8 } from "./encoding.js";
+import { decodeUtf8Name } from "./encoding.js";
 import { ERROR_MESSAGES, PathDialectError } from "./errors.js";
 import { inspectDirectoryEntries, sortViolations } from "./policy.js";
 
@@ -127,11 +127,15 @@ function sameDirectory(first, second) {
   );
 }
 
-function sameNames(first, second) {
-  return (
-    first.length === second.length &&
-    first.every((entry, index) => entry.name === second[index].name)
-  );
+function sameEntries(inspected, finalDirents, platform) {
+  if (inspected.length !== finalDirents.length) return false;
+  const remaining = new Map(inspected.map(({ name, kind }) => [name, kind]));
+  for (const dirent of finalDirents) {
+    const name = entryName(dirent, platform);
+    if (remaining.get(name) !== classify(dirent)) return false;
+    remaining.delete(name);
+  }
+  return remaining.size === 0;
 }
 
 export async function scanTree(
@@ -173,11 +177,12 @@ export async function scanTree(
       throw new PathDialectError(ERROR_MESSAGES.entryLimit);
     }
 
-    const namedEntries = dirents.map((dirent) => ({
-      dirent,
-      name: entryName(dirent, platform),
-    }));
-    namedEntries.sort((left, right) => compareUtf8(left.name, right.name));
+    const namedEntries = dirents.map((dirent) => {
+      const name = entryName(dirent, platform);
+      const bytes = platform === "win32" ? Buffer.from(name, "utf8") : dirent.name;
+      return { name, bytes, kind: classify(dirent) };
+    });
+    namedEntries.sort((left, right) => Buffer.compare(left.bytes, right.bytes));
 
     const inspectedEntries = await mapConcurrently(
       namedEntries,
@@ -196,13 +201,16 @@ export async function scanTree(
           throw new PathDialectError(ERROR_MESSAGES.io);
         }
 
+        if (classify(stat) !== namedEntry.kind) {
+          throw new PathDialectError(ERROR_MESSAGES.race);
+        }
         return {
           name: namedEntry.name,
           relativePath: childSegments.join("/"),
           absolutePath,
           relativeSegments: childSegments,
           stat,
-          kind: classify(stat),
+          kind: namedEntry.kind,
         };
       },
     );
@@ -224,11 +232,7 @@ export async function scanTree(
     } catch {
       throw new PathDialectError(ERROR_MESSAGES.io);
     }
-    const finalNamedEntries = finalDirents.map((dirent) => ({
-      name: entryName(dirent, platform),
-    }));
-    finalNamedEntries.sort((left, right) => compareUtf8(left.name, right.name));
-    if (!sameNames(namedEntries, finalNamedEntries)) {
+    if (!sameEntries(inspectedEntries, finalDirents, platform)) {
       throw new PathDialectError(ERROR_MESSAGES.race);
     }
 

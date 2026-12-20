@@ -64,7 +64,7 @@ The Unicode operation follows [Unicode Standard Annex #15: Unicode Normalization
 - Symbolic links are reported but not followed.
 - Other entry types are reported as `non-regular-entry` and not traversed.
 - A scan accepts at most 100,000 observed entries and at most 256 relative path segments. Exceeding either limit is an operational error, not a partial report.
-- Directories are checked by identity immediately before traversal and again after their children have been inspected. Their sorted entry names are also read again before the scan leaves the directory. An observed replacement, type change, addition, removal, or rename fails the scan instead of producing a partial report.
+- Directories are checked by identity immediately before traversal and again after their children have been inspected. Entry types are checked against lstat. Before leaving each directory, the scanner compares names and types again, in any enumeration order. An observed replacement, type change, addition, removal, or rename fails the scan instead of producing a partial report.
 
 On non-Windows systems, directory-entry names are read as raw bytes and must decode as strict UTF-8. An invalid name fails with exit code `2` and exactly:
 
