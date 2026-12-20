@@ -278,6 +278,29 @@ test("a directory replaced after inspection is rejected before traversal", async
   assert.equal(childReads, 0);
 });
 
+test("an entry added during traversal is rejected as a directory race", async () => {
+  const { root, fileSystem } = virtualTree({ stable: "file" });
+  const readdir = fileSystem.readdir.bind(fileSystem);
+  let rootReads = 0;
+
+  fileSystem.readdir = async (absolutePath, options) => {
+    const entries = await readdir(absolutePath, options);
+    if (absolutePath !== root) return entries;
+    rootReads += 1;
+    if (rootReads === 1) return entries;
+    return [
+      ...entries,
+      { name: options.encoding === "buffer" ? Buffer.from("late") : "late" },
+    ];
+  };
+
+  await assert.rejects(
+    scanTree(root, { fileSystem, platform: "win32" }),
+    exactPathDialectError(ERROR_MESSAGES.race),
+  );
+  assert.equal(rootReads, 2);
+});
+
 test("non-regular entries are reported", async () => {
   const { root, fileSystem } = virtualTree({ device: "non-regular-entry" });
   assert.deepEqual(await checkRoot(root, { fileSystem, platform: "win32" }), {

@@ -127,6 +127,13 @@ function sameDirectory(first, second) {
   );
 }
 
+function sameNames(first, second) {
+  return (
+    first.length === second.length &&
+    first.every((entry, index) => entry.name === second[index].name)
+  );
+}
+
 export async function scanTree(
   root,
   {
@@ -206,6 +213,23 @@ export async function scanTree(
       if (entry.kind === "directory") {
         await visit(entry.absolutePath, entry.relativeSegments, entry.stat);
       }
+    }
+
+    let finalDirents;
+    try {
+      finalDirents = await fileSystem.readdir(absoluteDirectory, {
+        withFileTypes: true,
+        encoding: platform === "win32" ? "utf8" : "buffer",
+      });
+    } catch {
+      throw new PathDialectError(ERROR_MESSAGES.io);
+    }
+    const finalNamedEntries = finalDirents.map((dirent) => ({
+      name: entryName(dirent, platform),
+    }));
+    finalNamedEntries.sort((left, right) => compareUtf8(left.name, right.name));
+    if (!sameNames(namedEntries, finalNamedEntries)) {
+      throw new PathDialectError(ERROR_MESSAGES.race);
     }
 
     let finalStat;

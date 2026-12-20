@@ -27,7 +27,7 @@ Directory access can update access-time metadata. Relative paths in a report or 
 
 ## Trust boundary and limits
 
-The tool rechecks directory identity after traversal and rejects an observed replacement or type change. These checks reduce accidental race ambiguity. They do not provide an atomic file-system snapshot, defend against a hostile party that can change the tree concurrently, or turn the process into a sandbox.
+The tool rechecks directory identity and its sorted entry names after traversal, rejecting an observed replacement, type change, addition, removal, or rename. These checks reduce accidental race ambiguity. They do not provide an atomic file-system snapshot, defend against a hostile party that can change the tree concurrently, or turn the process into a sandbox.
 
 The `portable-v1` profile is a deterministic policy, not a model of every Windows, macOS, Linux, network, archive, or synchronization file system. A clean report does not prove that a tree can be copied, archived, synchronized, packaged, or checked out on another platform.
 
