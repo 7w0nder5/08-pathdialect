@@ -22,6 +22,12 @@ pathdialect --version
 
 No other option, abbreviation, extra argument, or `--` separator is accepted. `--version` writes exactly `pathdialect 0.1.0` followed by LF.
 
+## Reproduce a collision on one machine
+
+On a volume that cannot store both `Readme` and `README`, run `node --test test/policy.test.js`. Inspect the name rules independently, then use the scan tests for filesystem behavior.
+
+[Rules](src/policy.js) · [Policy tests](test/policy.test.js) · [Scan tests](test/scan.test.js)
+
 ## The `portable-v1` profile
 
 The profile has eight rules with these exact names. Every name-based rule examines one raw directory-entry name segment. NFC and ASCII folding are independent operations on that original name; one rule never feeds a transformed value into another rule.
@@ -147,3 +153,8 @@ npm pack --dry-run
 ```
 
 Continuous integration runs six jobs: Ubuntu, Windows, and macOS with Node.js 22.21.0 and 24. The repository is licensed under the [MIT License](LICENSE). Release history is recorded in [CHANGELOG.md](CHANGELOG.md).
+
+
+---
+
+[Project index](https://github.com/7w0nder5)　·　[CI runs](https://github.com/7w0nder5/08-pathdialect/actions)

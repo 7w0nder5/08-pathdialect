@@ -22,6 +22,12 @@ pathdialect --version
 
 其他选项、缩写、额外参数和 `--` 分隔符均不接受。`--version` 精确输出 `pathdialect 0.1.0`，并以 LF 结尾。
 
+## 在单个平台复查跨平台冲突
+
+文件系统若不允许同时创建 `Readme` 和 `README`，可以直接运行 `node --test test/policy.test.js`。规则测试能独立检查名称，目录扫描测试再处理平台行为。
+
+[命名规则](src/policy.js) · [规则测试](test/policy.test.js) · [目录测试](test/scan.test.js)
+
 ## `portable-v1` profile
 
 profile 包含以下八条精确命名的规则。所有名称规则都以单个原始目录项名称段为输入。NFC 和 ASCII 折叠分别独立作用于原始名称；一条规则的转换结果不会成为另一条规则的输入。
@@ -147,3 +153,8 @@ npm pack --dry-run
 ```
 
 持续集成包含六个作业：Ubuntu、Windows、macOS 分别使用 Node.js 22.21.0 和 24。仓库采用 [MIT License](LICENSE)，版本记录见 [CHANGELOG.md](CHANGELOG.md)。
+
+
+---
+
+[全部项目](https://github.com/7w0nder5)　·　[持续集成](https://github.com/7w0nder5/08-pathdialect/actions)
