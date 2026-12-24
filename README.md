@@ -24,7 +24,15 @@ No other option, abbreviation, extra argument, or `--` separator is accepted. `-
 
 ## Reproduce a collision on one machine
 
-On a volume that cannot store both `Readme` and `README`, run `node --test test/policy.test.js`. Inspect the name rules independently, then use the scan tests for filesystem behavior.
+Run a real two-step scan in an isolated temporary directory:
+
+```sh
+npm run demo
+```
+
+The demo creates the decomposed filename `Cafe\u0301.txt`, confirms exit `1` and a `non-nfc` report, replaces it with NFC `Caf\u00e9.txt`, and confirms exit `0`. It asserts the exact JSON and removes its temporary directory. CI runs the same command on Linux, Windows and macOS. No project file is renamed.
+
+Case-only collisions such as `Readme` versus `README` cannot be created on every supported volume. Inspect those fixed rules independently with `node --test test/policy.test.js`; the scan tests cover filesystem traversal.
 
 [Rules](src/policy.js) · [Policy tests](test/policy.test.js) · [Scan tests](test/scan.test.js)
 

@@ -31,6 +31,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run check
+      - run: npm run demo
       - run: npm pack --dry-run
       - run: npm run test:package
       - if: matrix.node == '24'

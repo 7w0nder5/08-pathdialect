@@ -22,9 +22,17 @@ pathdialect --version
 
 其他选项、缩写、额外参数和 `--` 分隔符均不接受。`--version` 精确输出 `pathdialect 0.1.0`，并以 LF 结尾。
 
-## 在单个平台复查跨平台冲突
+## 在单个平台复查跨平台问题
 
-文件系统若不允许同时创建 `Readme` 和 `README`，可以直接运行 `node --test test/policy.test.js`。规则测试能独立检查名称，目录扫描测试再处理平台行为。
+在隔离的临时目录中执行两次真实扫描：
+
+```sh
+npm run demo
+```
+
+演示先创建分解形式的 `Cafe\u0301.txt`，核对退出码 `1` 与 `non-nfc` JSON；再换成 NFC 形式 `Caf\u00e9.txt`，核对退出码 `0`。脚本会断言精确输出并清理临时目录，不改名项目文件。CI 会在 Linux、Windows 和 macOS 上执行同一演示。
+
+`Readme` 和 `README` 这类大小写冲突无法在所有支持的卷上创建。可用 `node --test test/policy.test.js` 独立复核固定规则，扫描测试则覆盖文件系统遍历。
 
 [命名规则](src/policy.js) · [规则测试](test/policy.test.js) · [目录测试](test/scan.test.js)
 
