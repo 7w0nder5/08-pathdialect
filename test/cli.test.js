@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import {
   HELP_TEXT,
@@ -13,6 +18,16 @@ import {
   PathDialectError,
   safeOperationalError,
 } from "../src/errors.js";
+
+const CLI_PATH = fileURLToPath(new URL("../bin/pathdialect.js", import.meta.url));
+
+function invokePublished(root) {
+  return spawnSync(process.execPath, [CLI_PATH, "check", root], {
+    encoding: "utf8",
+    timeout: 15_000,
+    windowsHide: true,
+  });
+}
 
 function outputBuffer() {
   let value = "";
@@ -141,4 +156,32 @@ test("unexpected errors never expose upstream messages", async () => {
   });
   assert.equal(`${result.stdout}${result.stderr}`.includes(sensitive), false);
   assert.equal(safeOperationalError(new Error(sensitive)).message, ERROR_MESSAGES.io);
+});
+
+test("published bin scans a real tree and preserves the process contract", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "pathdialect-cli-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(path.join(root, "portable.txt"), "contents are not inspected");
+
+  const clean = invokePublished(root);
+  assert.equal(clean.error, undefined);
+  assert.equal(clean.signal, null);
+  assert.equal(clean.status, 0);
+  assert.equal(clean.stdout, '{"profile":"portable-v1","violations":[]}\n');
+  assert.equal(clean.stderr, "");
+
+  const decomposed = "e\u0301.txt";
+  await writeFile(path.join(root, decomposed), "still not inspected");
+  const violating = invokePublished(root);
+  assert.equal(violating.error, undefined);
+  assert.equal(violating.signal, null);
+  assert.equal(violating.status, 1);
+  assert.equal(
+    violating.stdout,
+    `${JSON.stringify({
+      profile: "portable-v1",
+      violations: [{ rule: "non-nfc", paths: [decomposed] }],
+    })}\n`,
+  );
+  assert.equal(violating.stderr, "");
 });
